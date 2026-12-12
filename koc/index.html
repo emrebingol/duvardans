@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c0e11">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Sesle yönetilen Türkçe kişisel antrenman koçu: tempo sayacı, set ve dinlenme takibi, eller serbest.">
+<title>TempoKoç — Sesli Kişisel Antrenman Koçu</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+/* Tek, koyu ve sakin görünüm. Antrenman sırasında yalnızca o an gereken bilgi. */
+:root{
+  color-scheme: dark;
+  --bg:#0c0e11; --panel:#14181d; --panel-2:#1b2027; --line:#262d36;
+  --text:#e9edf1; --mute:#8d98a5; --faint:#5b6571;
+  --accent:#58d6a7; --accent-ink:#06261b;
+  --warm:#f0b35f; --rest:#73aaff; --cool:#b69cff; --done:#58d6a7; --danger:#ff7a7a;
+  --radius:16px;
+  --font: system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:400 16px/1.45 var(--font);-webkit-tap-highlight-color:transparent}
+body{min-height:100dvh}
+[hidden]{display:none!important}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px;border-radius:8px}
+.wrap{max-width:560px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 18px) 18px calc(env(safe-area-inset-bottom,0px) + 22px)}
+.muted{color:var(--mute)}
+.small{font-size:14px}
+.row{display:flex;align-items:center;gap:10px}
+.spacer{flex:1}
+
+/* Başlık */
+.top{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+.logo{display:flex;align-items:center;gap:10px}
+.logo svg{width:34px;height:34px}
+.logo b{font-size:22px;letter-spacing:-.01em}
+.logo small{display:block;color:var(--mute);font-size:13px;margin-top:-2px}
+.icon-btn{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center}
+.icon-btn svg{width:22px;height:22px}
+
+/* Mod seçici */
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:4px;gap:4px}
+.seg button{border:0;background:transparent;border-radius:10px;padding:12px 8px;font-weight:650;color:var(--mute)}
+.seg button[aria-selected="true"]{background:var(--panel-2);color:var(--text);box-shadow:inset 0 0 0 1px var(--line)}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.stack{display:flex;flex-direction:column;gap:14px}
+.mode-panel{margin-top:14px}
+.mode-panel p{margin:0}
+textarea{width:100%;min-height:200px;resize:vertical;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px;line-height:1.5;font-size:15px}
+textarea::placeholder{color:var(--faint)}
+.btn{border:1px solid var(--line);background:var(--panel-2);border-radius:12px;padding:11px 14px;font-weight:600}
+.btn.ghost{background:transparent}
+.btn.danger{color:var(--danger)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent;font-weight:750}
+.btn.big{width:100%;padding:18px;font-size:19px;border-radius:16px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.preview{font-size:14px}
+.preview h4{margin:0 0 6px;font-size:14px;color:var(--mute);font-weight:600}
+.preview ol{margin:0;padding-left:20px}
+.preview li{margin:2px 0}
+.preview .ph{font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint)}
+.warn{color:var(--warm)}
+.err{color:var(--danger)}
+.notice{font-size:14px;border-left:3px solid var(--line);padding:4px 0 4px 10px;color:var(--mute)}
+.notice.ok{border-color:var(--accent)}
+.notice.warn{border-color:var(--warm);color:var(--text)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{border:1px solid var(--line);background:var(--panel-2);border-radius:999px;padding:8px 12px;font-size:14px}
+details summary{cursor:pointer;color:var(--mute)}
+
+/* Antrenman ekranı */
+#session .wrap{display:flex;flex-direction:column;min-height:100dvh;gap:14px}
+.s-top{display:flex;align-items:center;gap:10px}
+.phase{font-weight:750;font-size:13px;letter-spacing:.08em;text-transform:uppercase;padding:6px 10px;border-radius:8px;background:var(--panel-2);color:var(--accent)}
+.phase[data-k="warmup"]{color:var(--warm)} .phase[data-k="rest"]{color:var(--rest)} .phase[data-k="cooldown"]{color:var(--cool)} .phase[data-k="done"]{color:var(--done)}
+.phase[data-k="intro"]{color:var(--mute)}
+.order{color:var(--mute);font-weight:600;font-variant-numeric:tabular-nums}
+.badge{font-size:12px;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:var(--bg);background:var(--warm);border-radius:6px;padding:4px 8px}
+.setrow{display:flex;align-items:center;gap:12px}
+.setlabel{font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+.bars{display:flex;gap:6px;flex:1}
+.bars i{flex:1;height:8px;border-radius:4px;background:var(--line);max-width:64px}
+.bars i[data-s="done"]{background:var(--accent)}
+.bars i[data-s="active"]{background:var(--text)}
+.bars i[data-s="next"]{background:repeating-linear-gradient(90deg,var(--rest) 0 6px,transparent 6px 10px)}
+.exname{font-size:clamp(26px,7vw,38px);line-height:1.1;font-weight:780;letter-spacing:-.015em;margin:2px 0 0;text-wrap:balance}
+.exnote{color:var(--mute);font-size:17px;min-height:1.4em;margin:0}
+.focus{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-height:200px}
+.metric{font-size:clamp(84px,28vw,150px);font-weight:800;line-height:.95;font-variant-numeric:tabular-nums;letter-spacing:-.03em}
+.metric small{font-size:.38em;color:var(--mute);font-weight:700;letter-spacing:0}
+.metric-label{color:var(--mute);font-size:15px;font-weight:600;margin-top:8px;text-transform:uppercase;letter-spacing:.08em}
+.metric-hint{color:var(--faint);font-size:14px;margin-top:6px}
+.ring{width:100%;max-width:340px;height:6px;border-radius:3px;background:var(--line);margin-top:16px;overflow:hidden}
+.ring b{display:block;height:100%;background:var(--accent);width:0}
+#session[data-phase="rest"] .ring b{background:var(--rest)}
+.tempo{display:flex;align-items:center;gap:10px;margin-top:14px;color:var(--mute);font-weight:700;font-size:14px;letter-spacing:.08em;text-transform:uppercase;min-height:22px}
+.tempo .t-bar{width:120px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.tempo .t-bar b{display:block;height:100%;background:var(--rest)}
+.tempo[data-k="up"] .t-bar b{background:var(--accent)}
+.action{min-height:58px}
+.captions{font-size:15px;min-height:46px;display:flex;flex-direction:column;gap:4px}
+.captions p{margin:0;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.captions .me{color:var(--mute)}
+.captions b{font-weight:700;color:var(--faint);margin-right:6px}
+
+/* Ses durumu ve kontroller */
+.voice{display:flex;align-items:center;justify-content:center;gap:10px;color:var(--mute);font-size:14px;font-weight:600;min-height:28px}
+.lvl{display:flex;align-items:center;gap:3px;height:22px}
+.lvl i{width:4px;border-radius:2px;background:var(--faint);height:4px;transition:height .08s linear}
+.voice[data-s="hearing"] .lvl i{background:var(--accent)}
+.voice[data-s="speaking"] .lvl i{background:var(--rest)}
+.voice[data-s="thinking"] .lvl i{background:var(--cool)}
+.voice[data-s="off"] .lvl i,.voice[data-s="blocked"] .lvl i{background:var(--line)}
+.controls{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:14px}
+.ctl{display:flex;flex-direction:column;align-items:center;gap:6px;border:0;background:transparent;color:var(--mute);font-size:12px;font-weight:650}
+.ctl .ic{width:54px;height:54px;border-radius:50%;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center}
+.ctl .ic svg{width:24px;height:24px}
+.ctl[aria-pressed="true"] .ic{background:var(--panel-2);border-color:var(--warm);color:var(--warm)}
+.main-btn{width:92px;height:92px;border-radius:50%;border:0;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;box-shadow:0 6px 26px rgba(88,214,167,.22)}
+.main-btn svg{width:38px;height:38px}
+.main-btn[data-s="pause"]{background:var(--text);color:var(--bg);box-shadow:none}
+.main-btn[data-s="talk"]{background:var(--panel-2);color:var(--text);border:1px solid var(--line);box-shadow:none}
+.main-btn[data-s="talk"].on{border-color:var(--accent);color:var(--accent)}
+.s-foot{display:flex;align-items:center;gap:10px}
+.typebox{display:flex;gap:8px}
+.typebox input{flex:1;min-width:0;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px 12px}
+.ptt{width:100%;border:1px dashed var(--accent);border-radius:14px;background:transparent;color:var(--accent);padding:14px;font-weight:700;touch-action:none;user-select:none;-webkit-user-select:none}
+.ptt.on{background:rgba(88,214,167,.12)}
+.choices{display:grid;gap:8px}
+.choices .btn{text-align:left;padding:14px}
+
+/* Özet */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;text-align:center}
+.stats div{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 6px}
+.stats b{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+.stats span{font-size:12px;color:var(--mute);text-transform:uppercase;letter-spacing:.06em}
+
+/* Ayarlar */
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:0;width:min(560px,calc(100vw - 24px));max-height:calc(100dvh - 24px)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.dlg{padding:18px;display:flex;flex-direction:column;gap:16px}
+.dlg h2{margin:0;font-size:20px}
+.dlg h3{margin:4px 0 0;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-weight:600;font-size:15px}
+.field input[type=text],.field input[type=password],.field input[type=number],.field select{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 12px;width:100%}
+.check{display:grid;grid-template-columns:auto 1fr;gap:10px;align-items:start}
+.check input{width:22px;height:22px;margin:2px 0 0;accent-color:var(--accent)}
+.check small{display:block;color:var(--mute);font-size:13px}
+.range{display:flex;align-items:center;gap:10px}
+.range input{flex:1;accent-color:var(--accent)}
+.range output{min-width:44px;text-align:right;font-variant-numeric:tabular-nums;color:var(--mute)}
+@media (min-height:760px){.focus{min-height:260px}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ============================ Başlangıç ============================ -->
+<main id="home" class="wrap">
+  <header class="top">
+    <div class="logo">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#14181d"/><path d="M14 38h6l4-14 7 26 6-20 4 8h9" fill="none" stroke="#58d6a7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <div><b>TempoKoç</b><small>Sesli kişisel antrenman koçu</small></div>
+    </div>
+    <span class="spacer"></span>
+    <button class="icon-btn" id="openSettings" aria-label="Ayarlar" title="Ayarlar">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
+    </button>
+  </header>
+
+  <div class="seg" role="tablist" aria-label="Antrenman modu">
+    <button role="tab" id="tabPlan" aria-selected="true" aria-controls="panelPlan">Koçla Planla</button>
+    <button role="tab" id="tabProgram" aria-selected="false" aria-controls="panelProgram">Programımı Uygula</button>
+  </div>
+
+  <section id="panelPlan" class="mode-panel card stack" role="tabpanel" aria-labelledby="tabPlan">
+    <p>Hazır programın yoksa: koç önce <b>kaç dakikan olduğunu</b>, <b>nerede olduğunu</b> ve <b>hangi ekipmanların olduğunu</b> sorar; varsa ağrını ya da odak bölgeni de söyleyebilirsin. Sonra ısınma, ana bölüm ve soğumadan oluşan bir akış kurup hemen başlatır.</p>
+    <p class="muted small">Örnek cevap: “Yarım saatim var, evdeyim, iki dambıl var, dizim biraz hassas.”</p>
+  </section>
+
+  <section id="panelProgram" class="mode-panel card stack" role="tabpanel" aria-labelledby="tabProgram" hidden>
+    <label for="programText" class="muted small">Programını yapıştır: notlar, tablo, set/tekrar ve tempo notları (ör. <code>4 × 12-15 · 3-4 sn iniş</code>).</label>
+    <textarea id="programText" spellcheck="false" placeholder="Gün 1 – Göğüs / Sırt
+Isınma: 5 dk ip atlama
+Dumbbell Bench Press 4 × 12-15 · 3-4 sn iniş
+Dumbbell Row 4 × 10 her kol, dinlenme 90 sn
+Plank 3 × 45 sn
+Soğuma: 5 dk esneme
+
+Gün 2 – Bacak
+Goblet Squat 4 × 12 · tempo 3-1-1-0
+…"></textarea>
+    <div class="row">
+      <span id="savedNote" class="muted small">Tarayıcında saklanır.</span>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="loadSample">Örnek</button>
+      <button class="btn danger" id="clearProgram">Temizle</button>
+    </div>
+    <div id="preview" class="preview" aria-live="polite"></div>
+  </section>
+
+  <div class="stack" style="margin-top:16px">
+    <div id="envNotes" class="stack"></div>
+    <button class="btn primary big" id="startBtn">Antrenmanı Başlat</button>
+    <p id="lastWorkout" class="muted small" style="margin:0;text-align:center"></p>
+  </div>
+</main>
+
+<!-- ============================ Antrenman ============================ -->
+<main id="session" hidden>
+  <div class="wrap">
+    <div class="s-top">
+      <span class="phase" id="vPhase" data-k="intro">Hazırlık</span>
+      <span class="order" id="vOrder"></span>
+      <span class="badge" id="vPaused" hidden>Duraklatıldı</span>
+      <span class="spacer"></span>
+      <button class="btn ghost" id="finishBtn">Bitir</button>
+    </div>
+
+    <div class="setrow" id="vSetRow" hidden>
+      <span class="setlabel" id="vSet">Set 1/4</span>
+      <div class="bars" id="vBars" aria-hidden="true"></div>
+    </div>
+
+    <div>
+      <h1 class="exname" id="vName">Koç seninle konuşacak</h1>
+      <p class="exnote" id="vNote"></p>
+    </div>
+
+    <section class="focus" aria-live="off">
+      <div class="metric" id="vMetric">—</div>
+      <div class="metric-label" id="vMetricLabel"></div>
+      <div class="metric-hint" id="vHint"></div>
+      <div class="ring" id="vRing" hidden><b></b></div>
+      <div class="tempo" id="vTempo" hidden><span id="vTempoTxt">İniş</span><span class="t-bar"><b></b></span></div>
+      <div id="vChoices" class="choices" hidden style="width:100%;margin-top:12px"></div>
+      <div id="vSummary" hidden style="width:100%"></div>
+    </section>
+
+    <div class="action"><button class="btn big" id="actionBtn" hidden>Hazırım</button></div>
+
+    <div class="captions" aria-live="polite">
+      <p id="capCoach"><b>Koç</b><span></span></p>
+      <p id="capMe" class="me" hidden><b>Sen</b><span></span></p>
+    </div>
+
+    <button class="ptt" id="pttBtn" hidden>Basılı tut ve konuş</button>
+
+    <div class="voice" id="voice" data-s="off" role="status">
+      <span class="lvl" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+      <span id="voiceTxt">Mikrofon kapalı</span>
+    </div>
+
+    <div class="controls">
+      <button class="ctl" id="micBtn" aria-pressed="false" title="Mikrofonu kapat / aç">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path id="micSlash" d="M4 4l16 16" hidden/></svg></span>
+        <span id="micLbl">Mikrofon açık</span>
+      </button>
+      <button class="main-btn" id="mainBtn" data-s="pause" aria-label="Duraklat">
+        <svg id="icPause" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+        <svg id="icPlay" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" hidden><path d="M8 5.5v13a1 1 0 0 0 1.5.9l10-6.5a1 1 0 0 0 0-1.8l-10-6.5A1 1 0 0 0 8 5.5z"/></svg>
+        <svg id="icTalk" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" hidden><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <button class="ctl" id="vadBtn" aria-pressed="false" title="Ses algılama (VAD)">
+        <span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 12h2M7 8v8M11 5v14M15 8v8M19 11v2"/></svg></span>
+        <span id="vadLbl">VAD açık</span>
+      </button>
+    </div>
+
+    <div class="s-foot">
+      <button class="btn ghost small" id="typeToggle">⌨ Yazarak söyle</button>
+      <span class="spacer"></span>
+      <button class="btn ghost small" id="helpBtn">Komutlar</button>
+    </div>
+    <form class="typebox" id="typeForm" hidden>
+      <input id="typeInput" autocomplete="off" placeholder="Koça yaz: hazırım, bitti, 30 saniye daha…" aria-label="Koça yaz">
+      <button class="btn" type="submit">Gönder</button>
+    </form>
+  </div>
+</main>
+
+<!-- ============================ Ayarlar ============================ -->
+<dialog id="settings" aria-labelledby="setTitle">
+  <form method="dialog" class="dlg" id="settingsForm">
+    <div class="row"><h2 id="setTitle">Ayarlar</h2><span class="spacer"></span><button class="btn ghost" value="close" aria-label="Kapat">Kapat</button></div>
+
+    <h3>Yapay zekâ koçu (isteğe bağlı)</h3>
+    <p class="muted small" style="margin:0">Anahtar olmadan da çalışır: komutlar, tempo sayacı, zamanlayıcılar, program ayrıştırma ve hazır şablonlar yereldir. Anahtar eklersen koç doğal sohbet eder, serbest programı kendisi kurar, karışık programları daha iyi okur ve antrenman sırasında programı değiştirebilir.</p>
+    <div class="field">
+      <label for="apiKey">Anthropic API anahtarı</label>
+      <input type="password" id="apiKey" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+      <small class="muted">Anahtar yalnızca bu tarayıcıda saklanır ve doğrudan Anthropic API'sine gönderilir. Ortak/başkasının cihazında kaydetme; kullanım ücreti anahtarın hesabına yansır.</small>
+    </div>
+    <div class="field">
+      <label for="model">Model</label>
+      <select id="model"></select>
+      <small class="muted">Daha kısa yanıt süresi için Sonnet ya da Haiku seçebilirsin.</small>
+    </div>
+
+    <h3>Ses</h3>
+    <div class="field">
+      <label for="voiceSel">Koç sesi</label>
+      <select id="voiceSel"></select>
+    </div>
+    <div class="field">
+      <label for="rate">Konuşma hızı</label>
+      <div class="range"><input type="range" id="rate" min="0.8" max="1.4" step="0.05"><output id="rateOut"></output></div>
+    </div>
+    <div class="field">
+      <label for="beepVol">Uyarı sesleri</label>
+      <div class="range"><input type="range" id="beepVol" min="0" max="1" step="0.1"><output id="beepOut"></output></div>
+    </div>
+    <button type="button" class="btn" id="testVoice">Sesi dene</button>
+
+    <h3>Antrenman</h3>
+    <div class="field">
+      <label for="defRest">Varsayılan set arası dinlenme (sn)</label>
+      <input type="number" id="defRest" min="10" max="600" step="5" inputmode="numeric">
+    </div>
+    <label class="check"><input type="checkbox" id="countReps"><span>Tekrarları sesli say<small>Kapalıysa koç sayı söylemez; seti bitirince “bitti” ya da “12 oldu” dersin.</small></span></label>
+    <label class="check"><input type="checkbox" id="autoStart"><span>Dinlenme bitince seti otomatik başlat<small>Kapalıyken koç “hazırım” demeni bekler (ağırlık hazırlamak için güvenli seçenek).</small></span></label>
+    <label class="check"><input type="checkbox" id="addWarmup"><span>Programda ısınma yoksa 2,5 dakikalık kısa ısınma ekle<small>İstersen antrenmanda “atla” diyerek geçebilirsin.</small></span></label>
+
+    <h3>Gizlilik</h3>
+    <p class="muted small" style="margin:0">Ses tanıma tarayıcının konuşma servisiyle yapılır (Chrome/Edge'de Google, Safari'de Apple). Uygulama ses kaydı saklamaz. Yapay zekâ açıksa yalnızca tanınan metin ve antrenman durumu Anthropic'e gönderilir. Programın ve geçmişin yalnızca bu tarayıcıda durur.</p>
+    <button type="button" class="btn danger" id="wipeAll">Tüm yerel verileri sil</button>
+  </form>
+</dialog>
+
+<noscript><p class="wrap">TempoKoç için JavaScript gerekli.</p></noscript>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
