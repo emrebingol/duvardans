@@ -12,7 +12,7 @@
 //   done   : tamamlandı
 
 import { PHASE_LABEL, makeExercise } from './parser.js';
-import { sayDuration, sayReps, repsText, clamp } from './text.js';
+import { sayDuration, sayReps, repsText, clamp, ordinalWord, capFirst } from './text.js';
 
 const LEAD_SEC = 3;
 const SWITCH_SEC = 2;
@@ -259,7 +259,8 @@ export class Engine {
       const mains = phaseItems.length;
       const what = tg.type === 'time' ? sayDuration(tg.max) : tg.type === 'amrap' ? 'yapabildiğin kadar tekrar' : `${sayReps(tg)} tekrar`;
       const setsTxt = st.circuit ? (st.set === 1 && st.roundStart ? `${st.of} tur devre. ` : '') : `${st.of} set, `;
-      parts.push(`Hareket ${pos}/${mains}: ${ex.name}. ${setsTxt}${what}${ex.perSide ? ', her taraf için' : ''}.`);
+      const which = st.circuit ? '' : pos === 1 ? (mains > 1 ? `${mains} hareketin ilki: ` : '') : pos === mains ? 'Son hareket: ' : `${capFirst(ordinalWord(pos))} hareket: `;
+      parts.push(`${which}${ex.name}. ${capFirst(`${setsTxt}${what}${ex.perSide ? ', her taraf için' : ''}`)}.`);
       if (ex.load) parts.push(speakable(ex.load) + '.');
       if (ex.note && !st.circuit) parts.push(speakable(ex.note).replace(/\.?$/, '.'));
     } else {
@@ -288,11 +289,11 @@ export class Engine {
     const auto = opts.go || ex.phase !== 'main' || this.settings.autoStart || (st.circuit && !(st.set === 1 && st.roundStart));
     let text;
     if (newEx) text = this.exerciseIntro(first);
-    else if (st.circuit) text = `${ex.name}${st.roundStart ? `, tur ${st.set}/${st.of}` : ''}.`;
+    else if (st.circuit) text = `${ex.name}${st.roundStart ? `, ${st.set === st.of ? 'son tur' : `${ordinalWord(st.set)} tur`}` : ''}.`;
     else {
       const tg = this.target(ex);
       const changed = this.adj[ex.id]?.announce;
-      text = `Set ${st.set}/${st.of}.${changed ? ` Hedef ${tg.type === 'time' ? sayDuration(tg.max) : `${sayReps(tg)} tekrar`}.` : ''}`;
+      text = `${st.set === st.of ? 'Son set' : `${capFirst(ordinalWord(st.set))} set`}.${changed ? ` Hedef ${tg.type === 'time' ? sayDuration(tg.max) : `${sayReps(tg)} tekrar`}.` : ''}`;
       if (this.adj[ex.id]) this.adj[ex.id].announce = false;
     }
     this.lastExId = st.exId;
@@ -373,7 +374,7 @@ export class Engine {
     if (rest <= 0) { this.enterStep(); return; }
 
     let intro = skipped ? '' : ex.phase === 'main' ? (st.circuit ? '' : 'Set tamam. ') : '';
-    if (st.circuit && st.roundEnd) intro = `Tur ${st.set} tamam. `;
+    if (st.circuit && st.roundEnd) intro = `${st.set === st.of ? 'Son tur' : `${capFirst(ordinalWord(st.set))} tur`} tamam. `;
     intro += `${sayDuration(rest)} dinlen.`;
     const askFeedback = !skipped && ex.phase === 'main' && !st.circuit && st.set === 1 && st.of > 1;
     if (askFeedback) { intro += ' Nasıldı: kolay, normal, zor?'; this.awaiting = 'difficulty'; }
@@ -487,12 +488,12 @@ export class Engine {
       const n = Math.min(completed, cap);
       this.rep = n;
       if (n >= cap) {
-        this.say(tg.type === 'amrap' ? `${n}. Bırakabilirsin.` : `${n}. Tamam.`, 1);
+        this.say(tg.type === 'amrap' ? `${n}, bırakabilirsin.` : `${n}, tamam.`, 1);
         this.finishWork(n);
         return;
       }
       if (tg.type === 'reps' && tg.min < tg.max && n === tg.min) {
-        this.cue('range', () => this.say(`${n}. Devam edebiliyorsan sürdür, yoksa "bitti" de.`, 1));
+        this.cue('range', () => this.say(`${n}, devam edebiliyorsan sürdür; yoksa "bitti" de.`, 1));
       } else {
         this.say(String(n), 0);
       }
@@ -502,7 +503,7 @@ export class Engine {
   tickRest(e) {
     const rem = this.dur - e;
     if (this.dur >= 60 && rem <= this.dur / 2 && rem > 12) this.cue('half', () => this.say('Dinlenmenin yarısı geçti.', 1));
-    if (this.dur >= 20 && rem <= 10 && rem > 4) this.cue('t10', () => this.say(`Son 10 saniye. Sıradaki: ${this.preview()}.`, 1));
+    if (this.dur >= 20 && rem <= 10 && rem > 4) this.cue('t10', () => this.say(`Son 10 saniye. Sıradaki: ${this.preview(true)}.`, 1));
     for (const n of [3, 2, 1]) {
       if (rem <= n && rem > n - 1) this.cue(`c${n}`, () => { this.beep('tick'); this.say(String(n), 0); });
     }
@@ -514,13 +515,16 @@ export class Engine {
   }
 
   /** Sıradaki adımın kısa önizlemesi (dinlenme sırasında). */
-  preview() {
+  preview(spoken = false) {
     const st = this.step;
     if (!st) return 'bitiş';
     const ex = this.ex;
     const tg = this.target(ex);
     const what = tg.type === 'time' ? sayDuration(tg.max) : tg.type === 'amrap' ? 'maksimum tekrar' : `${sayReps(tg)} tekrar`;
-    if (st.exId === this.lastExId && !st.circuit) return `set ${st.set}/${st.of}, ${what}`;
+    if (st.exId === this.lastExId && !st.circuit) {
+      if (!spoken) return `set ${st.set}/${st.of}, ${what}`;
+      return `${st.set === st.of ? 'son set' : `${ordinalWord(st.set)} set`}, ${what}`;
+    }
     return `${ex.name}, ${what}`;
   }
 
@@ -544,7 +548,7 @@ export class Engine {
       const ph = this.phases();
       this.t0 = this.clock() - this.rep * ph.total;
       this.cues = new Set([...this.cues].filter((c) => !c.startsWith('tk') && !c.startsWith('up')));
-      this.say(this.rep ? `Devam. ${this.rep + 1}. tekrardan sürdürüyoruz.` : 'Devam.', 2);
+      this.say(this.rep ? `Devam. ${capFirst(ordinalWord(this.rep + 1))} tekrardan sürdürüyoruz.` : 'Devam.', 2);
     } else if (this.sub === 'lead') {
       this.startLead();
       this.say('Devam.', 2);
@@ -784,17 +788,19 @@ export class Engine {
     if (!st) return 'Henüz başlamadık.';
     const tg = this.target(ex);
     const setsLeft = this.queue.filter((s) => this.exById(s.exId)?.phase === 'main').length;
-    if (what === 'next') return `Sıradaki: ${this.preview()}.`;
+    if (what === 'next') return `Sıradaki: ${this.preview(true)}.`;
     if (what === 'remaining') {
       if (this.sub === 'rest') return `Dinlenmenin bitmesine ${sayDuration(Math.max(0, this.dur - this.elapsed()))} var.`;
       if (this.sub === 'work' && tg.type === 'time') return `${sayDuration(Math.max(0, this.dur - this.elapsed()))} kaldı.`;
-      if (this.sub === 'work') return `${this.rep}. tekrardasın, hedef ${sayReps(tg)}.`;
+      if (this.sub === 'work') return `${this.rep ? `${capFirst(ordinalWord(this.rep))} tekrardasın` : 'Daha yeni başladın'}, hedef ${sayReps(tg)}.`;
       return `Ana bölümde ${setsLeft} set kaldı.`;
     }
     const mains = this.exercises.filter((x) => x.phase === ex.phase && !this.skipped.has(x.id));
     const pos = mains.findIndex((x) => x.id === ex.id) + 1;
-    const label = ex.phase === 'main' ? 'Hareket' : PHASE_LABEL[ex.phase];
-    return `${label} ${pos}/${mains.length}: ${ex.name}, set ${st.set}/${st.of}. Ana bölümde ${setsLeft} set kaldı.`;
+    const where = ex.phase === 'main'
+      ? `${mains.length} hareketlik ana bölümün ${ordinalWord(pos)} hareketi.`
+      : `Şu an ${PHASE_LABEL[ex.phase].toLocaleLowerCase('tr-TR')} bölümündeyiz.`;
+    return `${ex.name}, ${ordinalWord(st.set)} set, toplam ${st.of} set. ${where} Ana bölümde ${setsLeft} set kaldı.`;
   }
 
   /** Arayüz için görünüm modeli. */

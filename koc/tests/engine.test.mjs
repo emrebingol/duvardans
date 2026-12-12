@@ -21,8 +21,8 @@ test('tekrar sayacı aralığın altında hatırlatır, üstünde seti bitirir',
   assert.equal(e.sub, 'work');
   run(13);
   assert.equal(e.sub, 'rest');
-  assert.ok(said.some((s) => /^3\. Devam edebiliyorsan/.test(s)), said.join(' | '));
-  assert.ok(said.some((s) => /^4\. Tamam/.test(s)));
+  assert.ok(said.some((s) => /^3, devam edebiliyorsan/.test(s)), said.join(' | '));
+  assert.ok(said.some((s) => /^4, tamam/.test(s)));
   assert.equal(e.log[0].reps, 4);
 });
 
@@ -49,6 +49,16 @@ test('dur/devam saati dondurur; zor geri bildirimi dinlenmeyi uzatır', () => {
   const before = e.dur;
   e.feedback('hard');
   assert.equal(e.dur, before + 30);
+});
+
+test('set duyuruları rakamla değil kelimeyle sıra söyler', () => {
+  const { e, said, run } = setup('Squat 3 x 2, dinlenme 5 sn');
+  assert.match(said[0], /^Squat\. 3 set, 2 tekrar/);
+  e.ready(); run(3.2); run(8); run(6);
+  assert.ok(said.includes('İkinci set. Hazır olunca söyle.'), said.join(' | '));
+  e.ready(); run(3.2); run(8); run(6);
+  assert.ok(said.includes('Son set. Hazır olunca söyle.'), said.join(' | '));
+  assert.ok(!said.some((s) => /\d\/\d/.test(s)), 'kesirli "2/3" ifadesi okunmamalı');
 });
 
 test('atla ve geri al', () => {

@@ -1,7 +1,7 @@
 // Ses katmanı: Türkçe konuşma sentezi (koç sesi), konuşma tanıma (kullanıcı), mikrofon seviye göstergesi
 // ve kısa uyarı sesleri. Tarayıcının Web Speech API'si ve Web Audio kullanılır.
 
-import { tokenSet } from './text.js';
+import { tokenSet, forSpeech } from './text.js';
 
 // ------------------------------------------------------------------ Uyarı sesleri
 
@@ -46,7 +46,23 @@ export function beep(kind, volume = 0.5) {
 
 // ------------------------------------------------------------------ Konuşma sentezi
 
-const PREFERRED = /(google|yelda|natural|neural|enhanced|premium|online|cem|emel|filiz|zeynep|seda|ahmet)/i;
+/**
+ * Sesin doğallık puanı. Tarayıcılar aynı dil için hem eski "robotik" sesleri hem yeni nöral sesleri listeleyebilir:
+ * Edge'de "Microsoft Emel/Ahmet Online (Natural)", iOS'ta indirilen "Yelda (Gelişmiş/Premium)", Chrome'da "Google Türkçe".
+ */
+export function voiceScore(v) {
+  const n = v.name || '';
+  let s = 0;
+  if (/natural|neural|doğal/i.test(n)) s += 60;
+  if (/premium|yüksek kalite/i.test(n)) s += 50;
+  if (/enhanced|gelişmiş|geliştirilmiş|iyileştirilmiş/i.test(n)) s += 40;
+  if (/google/i.test(n)) s += 25;
+  if (/online/i.test(n)) s += 20;
+  if (v.localService === false) s += 5;
+  if (/compact|kompakt|eloquence|espeak/i.test(n)) s -= 30;
+  if (/^tr[-_]tr/i.test(v.lang)) s += 2;
+  return s;
+}
 
 export class Speaker {
   constructor() {
@@ -54,7 +70,7 @@ export class Speaker {
     this.supported = Boolean(this.synth && window.SpeechSynthesisUtterance);
     this.voice = null;
     this.voiceName = '';
-    this.rate = 1.05;
+    this.rate = 1;
     this.volume = 1;
     this.queue = [];
     this.current = null;
@@ -70,12 +86,12 @@ export class Speaker {
   }
 
   turkishVoices() {
-    return this.voices.filter((v) => /^tr(-|_|$)/i.test(v.lang));
+    return this.voices.filter((v) => /^tr(-|_|$)/i.test(v.lang)).sort((a, b) => voiceScore(b) - voiceScore(a));
   }
 
   pickVoice(name = this.voiceName) {
     const tr = this.turkishVoices();
-    this.voice = (name && this.voices.find((v) => v.name === name)) || tr.find((v) => PREFERRED.test(v.name)) || tr[0] || null;
+    this.voice = (name && this.voices.find((v) => v.name === name)) || tr[0] || null;
   }
 
   setVoice(name) { this.voiceName = name; this.pickVoice(name); }
@@ -119,7 +135,8 @@ export class Speaker {
   next() {
     const item = this.queue.shift();
     if (!item) { this.current = null; this.onState('idle'); return; }
-    const u = new SpeechSynthesisUtterance(item.text);
+    const spoken = forSpeech(item.text);
+    const u = new SpeechSynthesisUtterance(spoken);
     u.lang = 'tr-TR';
     if (this.voice) u.voice = this.voice;
     u.rate = this.rate;
@@ -127,7 +144,8 @@ export class Speaker {
     const token = {};
     this.current = { ...item, u, token, start: performance.now() };
     this.keep.add(u);
-    const rec = { text: item.text, tokens: tokenSet(item.text), start: performance.now(), end: Infinity };
+    // Yankı filtresi için hem yazılan hem okunan biçimin kelimeleri (tanıyıcı "squat" da "skuat" da yazabilir).
+    const rec = { text: item.text, tokens: new Set([...tokenSet(item.text), ...tokenSet(spoken)]), start: performance.now(), end: Infinity };
     this.recent.push(rec);
     if (this.recent.length > 8) this.recent.shift();
     const finish = () => {

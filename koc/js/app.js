@@ -4,9 +4,9 @@ import { Engine } from './engine.js';
 import { parseProgram, describeExercise, normalizeProgram, PHASE_LABEL } from './parser.js';
 import { detectIntent, HELP_TEXT } from './intents.js';
 import { parseInterview, buildPlan, describePlan } from './planner.js';
-import { Speaker, Listener, MicMeter, beep, audio } from './voice.js';
+import { Speaker, Listener, MicMeter, beep, audio, voiceScore } from './voice.js';
 import { CoachAI, MODELS, DEFAULT_MODEL, TOOL_DEFS, exerciseFromTool } from './ai.js';
-import { fmtClock, hash, normSpeech, sayDuration } from './text.js';
+import { fmtClock, hash, normSpeech, sayDuration, ordinalWord } from './text.js';
 
 const $ = (id) => document.getElementById(id);
 const PREFIX = 'tempokoc.';
@@ -17,7 +17,7 @@ const store = {
   wipe() { try { Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k)); } catch { /* */ } },
 };
 
-const DEFAULTS = { mode: 'plan', apiKey: '', model: DEFAULT_MODEL, voice: '', rate: 1.05, beepVol: 0.6, defaultRest: 60, countReps: true, autoStart: false, addWarmup: true, vad: true };
+const DEFAULTS = { mode: 'plan', apiKey: '', model: DEFAULT_MODEL, voice: '', rate: 1, beepVol: 0.6, defaultRest: 60, countReps: true, autoStart: false, addWarmup: true, vad: true };
 const S = { ...DEFAULTS, ...store.get('settings', {}) };
 const saveSettings = () => store.set('settings', S);
 
@@ -194,7 +194,10 @@ function askDay() {
   const names = app.program.days.map((d) => d.name);
   const last = store.get(`lastDay.${app.programHash}`);
   app.suggestDay = last != null && last < names.length ? (last + 1) % names.length : null;
-  let text = `Programında ${names.length} bölüm var: ${names.map((n, i) => `${i + 1}, ${n}`).join('; ')}. Hangisini yapıyoruz?`;
+  // Adlar zaten "Gün 1 …" diye başlıyorsa numara tekrarlama; değilse "birincisi …" diye say.
+  const numbered = names.every((n) => /^(?:gün|gun|day|antrenman|bölüm)\s*\d/i.test(n));
+  const list = numbered ? names.join('; ') : names.map((n, i) => `${ordinalWord(i + 1)}, ${n}`).join('; ');
+  let text = `Programında ${names.length} bölüm var: ${list}. Hangisini yapıyoruz?`;
   if (app.suggestDay != null) text += ` Geçen sefer ${names[last]} yapmıştın; sıradaki ${names[app.suggestDay]}. Onaylıyorsan "tamam" de.`;
   app.stage = 'chooseDay';
   say(text, 2);
@@ -832,7 +835,8 @@ function fillSettings() {
   $('model').value = S.model;
   const tr = speaker.turkishVoices();
   const others = speaker.voices.filter((v) => !tr.includes(v));
-  $('voiceSel').innerHTML = `<option value="">Otomatik (en iyi Türkçe ses)</option>${tr.map((v) => `<option value="${esc(v.name)}">${esc(v.name)} (${v.lang})</option>`).join('')}${others.length ? `<optgroup label="Diğer diller">${others.map((v) => `<option value="${esc(v.name)}">${esc(v.name)} (${v.lang})</option>`).join('')}</optgroup>` : ''}`;
+  const best = tr[0];
+  $('voiceSel').innerHTML = `<option value="">Otomatik${best ? ` (şu an: ${esc(best.name)})` : ''}</option>${tr.map((v) => `<option value="${esc(v.name)}">${esc(v.name)}${voiceScore(v) >= 40 ? ' · doğal' : ''}</option>`).join('')}${others.length ? `<optgroup label="Diğer diller">${others.map((v) => `<option value="${esc(v.name)}">${esc(v.name)} (${v.lang})</option>`).join('')}</optgroup>` : ''}`;
   $('voiceSel').value = S.voice;
   $('rate').value = S.rate;
   $('rateOut').textContent = `${Number(S.rate).toFixed(2)}×`;

@@ -96,6 +96,49 @@ export function sayReps(reps) {
   return reps.min === reps.max ? String(reps.min) : `${reps.min} ile ${reps.max}`;
 }
 
+const TENS_W = ['', 'on', 'yirmi', 'otuz', 'kırk', 'elli', 'altmış', 'yetmiş', 'seksen', 'doksan'];
+const ORD_ONES = ['', 'birinci', 'ikinci', 'üçüncü', 'dördüncü', 'beşinci', 'altıncı', 'yedinci', 'sekizinci', 'dokuzuncu'];
+const ORD_TENS = ['', 'onuncu', 'yirminci', 'otuzuncu', 'kırkıncı', 'ellinci', 'altmışıncı', 'yetmişinci', 'sekseninci', 'doksanıncı'];
+
+/** Sıra sayısı kelimeyle: 2 -> "ikinci", 12 -> "on ikinci". (Rakamla "2." bazı seslerde yanlış okunuyor.) */
+export function ordinalWord(n) {
+  if (!Number.isInteger(n) || n < 1 || n > 99) return `${n}.`;
+  const t = Math.floor(n / 10);
+  const o = n % 10;
+  return o ? `${TENS_W[t]} ${ORD_ONES[o]}`.trim() : ORD_TENS[t];
+}
+
+export function capFirst(s) {
+  return s ? s.charAt(0).toLocaleUpperCase('tr-TR') + s.slice(1) : s;
+}
+
+// Spor salonunda Türkçe söylendiği gibi: sentezleyici İngilizce hareket adlarını harf harf Türkçe okumasın.
+const PRON = [
+  ['bench press', 'benç pres'], ['dumbbell', 'dambıl'], ['dumbell', 'dambıl'], ['barbell', 'barbel'], ['kettlebell', 'kettılbel'],
+  ['deadlift', 'dedlift'], ['romanian', 'romanyan'], ['bulgarian', 'bulgaryan'], ['squat', 'skuat'], ['lunges?', 'lanç'],
+  ['pull[ -]?ups?', 'pul ap'], ['push[ -]?ups?', 'puş ap'], ['chin[ -]?ups?', 'çin ap'], ['step[ -]?ups?', 'step ap'],
+  ['pulldown', 'puldaun'], ['pull[ -]?down', 'pul daun'], ['face pull', 'feys pul'], ['press', 'pres'], ['bench', 'benç'],
+  ['curl', 'körl'], ['burpees?', 'börpi'], ['mountain climbers?', 'maunten klaymır'], ['jumping jacks?', 'camping cek'],
+  ['hip thrust', 'hip trast'], ['glute bridge', 'glut briç'], ['glutes?', 'glut'], ['crunch(?:es)?', 'kranç'],
+  ['lateral raise', 'laterıl reyz'], ['raises?', 'reyz'], ['triceps', 'triseps'], ['biceps', 'biseps'], ['extension', 'ekstenşın'],
+  ['shoulder', 'şoldır'], ['wall sit', 'vol sit'], ['bird dog', 'börd dog'], ['dead bug', 'ded bag'], ['flys?|flies', 'flay'],
+  ['row', 'rov'], ['amrap', 'amrap'], ['high knees?', 'hay niz'], ['jump', 'camp'], ['floor', 'flor'], ['overhead', 'overhed'],
+  ['incline', 'inklayn'], ['decline', 'diklayn'], ['cable', 'keybıl'], ['machine', 'maşin'], ['kickbacks?', 'kikbek'],
+  ['bent[ -]over', 'bent ovır'], ['hammer', 'hemır'], ['calf', 'kaf'], ['russian twist', 'raşın tvist'], ['side plank', 'sayd plank'],
+].map(([en, tr]) => [new RegExp(`(?<![a-zçğıöşü])(?:${en})(?![a-zçğıöşü])`, 'gi'), tr]);
+
+/** Yalnızca seslendirme için metni düzeltir (ekranda gösterilen metin değişmez). */
+export function forSpeech(text) {
+  let s = String(text ?? '');
+  for (const [re, tr] of PRON) s = s.replace(re, tr);
+  return s
+    .replace(/(\p{L})\s*\/\s*(\p{L})/gu, '$1 ve $2') // "Göğüs / Sırt" -> "Göğüs ve Sırt"
+    .replace(/\s+[–—-]\s+/g, ', ') // "Gün 1 – Bacak" -> "Gün 1, Bacak"
+    .replace(/(\d)\s*[×x]\s*(\d)/g, '$1 kere $2')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 export function uid() {
   return Math.random().toString(36).slice(2, 9);
 }
