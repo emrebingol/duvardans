@@ -96,6 +96,8 @@ export class Engine {
 
   say(text, prio = 1, opts = {}) {
     if (!text) return;
+    // Son tekrarın sayısı, hemen ardından gelen duyuruya eklenir; ayrı söylenirse o duyuru onu keser ve sayı hiç duyulmaz.
+    if (this.carry && prio >= 1) { text = `${this.carry} ${text}`; this.carry = null; }
     if (prio >= 1) this.lastSaid = text;
     this.sayFn(text, prio, opts);
   }
@@ -299,7 +301,8 @@ export class Engine {
     this.lastExId = st.exId;
     if (auto) {
       this.sub = 'intro';
-      this.dur = estimateSpeech(text);
+      // speechPad: doğal ses önce sentezlendiği için konuşma biraz geç başlar; konuşma biterse zaten hemen geçilir.
+      this.dur = estimateSpeech(text) + (this.settings.speechPad || 0);
       this.speechIdle = false;
       this.say(text, 2);
     } else {
@@ -488,8 +491,9 @@ export class Engine {
       const n = Math.min(completed, cap);
       this.rep = n;
       if (n >= cap) {
-        this.say(tg.type === 'amrap' ? `${n}, bırakabilirsin.` : `${n}, tamam.`, 1);
+        this.carry = tg.type === 'amrap' ? `${n}, bırakabilirsin.` : `${n}!`;
         this.finishWork(n);
+        if (this.carry) { const c = this.carry; this.carry = null; this.say(c === `${n}!` ? `${n}, tamam.` : c, 1); }
         return;
       }
       if (tg.type === 'reps' && tg.min < tg.max && n === tg.min) {

@@ -22,7 +22,8 @@ test('tekrar sayacı aralığın altında hatırlatır, üstünde seti bitirir',
   run(13);
   assert.equal(e.sub, 'rest');
   assert.ok(said.some((s) => /^3, devam edebiliyorsan/.test(s)), said.join(' | '));
-  assert.ok(said.some((s) => /^4, tamam/.test(s)));
+  // Son sayı ayrı söylenmez (dinlenme duyurusu onu keserdi), duyurunun başına eklenir.
+  assert.ok(said.some((s) => /^4! Set tamam\. 20 saniye dinlen/.test(s)), said.join(' | '));
   assert.equal(e.log[0].reps, 4);
 });
 
@@ -80,4 +81,14 @@ test('notlar sesli okunabilir hale gelir', () => {
   assert.equal(speakable('3-4 sn iniş'), '3 ile 4 saniye iniş');
   assert.equal(speakable('tempo 3-1-1-0'), 'tempo: 3 saniye iniş, 1 saniye altta bekle, 1 saniye kalkış');
   assert.equal(speakable('20 kg'), '20 kilo');
+});
+
+test('son setin son tekrarı bitiş duyurusuyla birlikte söylenir', () => {
+  const { e, said, run } = setup('Squat 1 x 2');
+  e.ready();
+  run(3.2);
+  run(10);
+  assert.equal(e.status, 'done');
+  assert.ok(said.some((s) => /^2! Antrenman tamamlandı/.test(s)), said.join(' | '));
+  assert.ok(!said.some((s) => /^2, tamam/.test(s)));
 });

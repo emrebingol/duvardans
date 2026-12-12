@@ -46,6 +46,22 @@ export function beep(kind, volume = 0.5) {
 
 // ------------------------------------------------------------------ Konuşma sentezi
 
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Doğal ses için metni cümlelere böler (ilk cümle hemen çalınabilsin); çok kısa parçaları birleştirir. */
+export function splitSentences(text) {
+  const raw = String(text).split(/(?<=[.!?])\s+/).map((x) => x.trim()).filter(Boolean);
+  const out = [];
+  // "12! Set tamam." — sayı tek başına (önceden hazır) çalınsın ki tam zamanında duyulsun.
+  const count = raw[0]?.match(/^(\d{1,2})!$/);
+  if (count && raw.length > 1) { out.push(count[1]); raw.shift(); }
+  for (const p of raw) {
+    if (out.length > (count ? 1 : 0) && (out[out.length - 1].length < 14 || p.length < 6)) out[out.length - 1] += ` ${p}`;
+    else out.push(p);
+  }
+  return out.length ? out : [String(text)];
+}
+
 /**
  * Sesin doğallık puanı. Tarayıcılar aynı dil için hem eski "robotik" sesleri hem yeni nöral sesleri listeleyebilir:
  * Edge'de "Microsoft Emel/Ahmet Online (Natural)", iOS'ta indirilen "Yelda (Gelişmiş/Premium)", Chrome'da "Google Türkçe".
@@ -76,6 +92,8 @@ export class Speaker {
     this.current = null;
     this.recent = []; // {text, tokens, start, end}
     this.onState = () => {};
+    this.neural = null; // NeuralVoice (doğal ses); hazırsa sistem sesi yerine bu çalınır
+    this.out = null;
     this.keep = new Set(); // Chrome: referansı tutulmayan ifadelerde onend kaybolabiliyor
     this.voices = [];
     if (this.supported) {
@@ -109,12 +127,16 @@ export class Speaker {
 
   get speaking() { return Boolean(this.current) || this.queue.length > 0; }
 
+  get neuralOn() { return Boolean(this.neural?.ready); }
+
+  get available() { return this.supported || this.neuralOn; }
+
   /**
    * @param {string} text
    * @param {number} prio 0: sayım (meşgulse atlanır), 1: bilgi (sıraya girer), 2: önemli (alt önceliği keser), 3: acil (her şeyi keser)
    */
   speak(text, prio = 1, opts = {}) {
-    if (!this.supported || !text) { opts.onEnd?.(); return; }
+    if (!this.available || !text) { opts.onEnd?.(); return; }
     const item = { text: String(text), prio, onEnd: opts.onEnd };
     if (prio === 0) {
       if (this.speaking) return;
@@ -136,14 +158,8 @@ export class Speaker {
     const item = this.queue.shift();
     if (!item) { this.current = null; this.onState('idle'); return; }
     const spoken = forSpeech(item.text);
-    const u = new SpeechSynthesisUtterance(spoken);
-    u.lang = 'tr-TR';
-    if (this.voice) u.voice = this.voice;
-    u.rate = this.rate;
-    u.volume = this.volume;
     const token = {};
-    this.current = { ...item, u, token, start: performance.now() };
-    this.keep.add(u);
+    this.current = { ...item, token, start: performance.now() };
     // Yankı filtresi için hem yazılan hem okunan biçimin kelimeleri (tanıyıcı "squat" da "skuat" da yazabilir).
     const rec = { text: item.text, tokens: new Set([...tokenSet(item.text), ...tokenSet(spoken)]), start: performance.now(), end: Infinity };
     this.recent.push(rec);
@@ -152,21 +168,115 @@ export class Speaker {
       if (this.current?.token !== token) return;
       clearTimeout(this.watchdog);
       rec.end = performance.now();
-      this.keep.delete(u);
+      const cur = this.current;
+      if (cur.u) this.keep.delete(cur.u);
+      try { cur.src?.stop(); } catch { /* */ }
       this.current = null;
       try { item.onEnd?.(); } catch { /* yok say */ }
       this.next();
     };
+    this.onState('speaking');
+    if (this.neuralOn) this.playNeural(item, spoken, token, finish);
+    else this.playSystem(item, spoken, token, finish);
+  }
+
+  /** Cihazın kendi seslendirme motoru (Web Speech API). */
+  playSystem(item, spoken, token, finish) {
+    if (!this.supported) { finish(); return; }
+    const u = new SpeechSynthesisUtterance(spoken);
+    u.lang = 'tr-TR';
+    if (this.voice) u.voice = this.voice;
+    u.rate = this.rate;
+    u.volume = this.volume;
+    this.current.u = u;
+    this.keep.add(u);
     u.onend = finish;
     u.onerror = finish;
     // Bazı tarayıcılarda onend hiç gelmez: tahmini süre + pay sonra zorla geç.
     clearTimeout(this.watchdog);
-    this.watchdog = setTimeout(() => { try { this.synth.cancel(); } catch { /* */ } finish(); }, (item.text.length * 110) / this.rate + 2500);
-    this.onState('speaking');
+    this.watchdog = setTimeout(() => { try { this.synth.cancel(); } catch { /* */ } finish(); }, (spoken.length * 110) / this.rate + 2500);
     try {
       if (this.synth.paused) this.synth.resume();
       this.synth.speak(u);
     } catch { finish(); }
+  }
+
+  /**
+   * Doğal ses (Piper): cümle cümle sentezlenir; ilk cümle çalarken sonraki hazırlanır.
+   * Sayılar (öncelik 0) önceden hazırlanmış olur; hazır değilse kısa beklenir, gecikirse o sayı atlanır.
+   */
+  async playNeural(item, spoken, token, finish) {
+    const nv = this.neural;
+    const live = () => this.current?.token === token;
+    const parts = splitSentences(spoken);
+    let i = 0;
+    clearTimeout(this.watchdog);
+    this.watchdog = setTimeout(finish, (spoken.length * 110) / this.rate + 9000);
+    try {
+      const ctx = audio();
+      if (!ctx) throw new Error('ses bağlamı yok');
+      if (ctx.state !== 'running') await Promise.race([ctx.resume(), wait(400)]).catch(() => {});
+      if (ctx.state !== 'running') throw new Error('ses bağlamı askıda');
+      if (item.prio === 0) {
+        const buf = nv.cached(spoken) || (await Promise.race([nv.get(spoken, 3), wait(700).then(() => null)]));
+        if (!live()) return;
+        if (buf) await this.playBuffer(buf, token);
+        finish();
+        return;
+      }
+      let pending = nv.get(parts[0], 2);
+      for (; i < parts.length; i++) {
+        const buf = await pending;
+        if (!live()) return;
+        if (i + 1 < parts.length) { pending = nv.get(parts[i + 1], 2); pending.catch(() => {}); }
+        await this.playBuffer(buf, token);
+        if (!live()) return;
+      }
+      finish();
+    } catch {
+      if (!live()) return;
+      // Doğal ses çalınamadı: kalan kısmı cihazın kendi sesiyle söyle.
+      const rest = parts.slice(i).join(' ');
+      if (this.supported && rest) this.playSystem(item, rest, token, finish);
+      else finish();
+    }
+  }
+
+  /** Ses arabelleğini çalar; bittiğinde (ya da kesilince) çözülür. */
+  playBuffer(buf, token) {
+    return new Promise((resolve) => {
+      const ctx = audio();
+      if (!this.out || this.out.context !== ctx) {
+        // Spor salonunda duyulsun: biraz yükselt, tepe noktalarını sınırlayıcıyla yumuşat.
+        const gain = ctx.createGain();
+        const lim = ctx.createDynamicsCompressor();
+        lim.threshold.value = -9;
+        lim.knee.value = 6;
+        lim.ratio.value = 12;
+        lim.attack.value = 0.002;
+        lim.release.value = 0.12;
+        gain.connect(lim).connect(ctx.destination);
+        this.out = gain;
+      }
+      this.out.gain.value = 1.5 * this.volume;
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.out);
+      let done = false;
+      const end = () => { if (done) return; done = true; clearTimeout(t); resolve(); };
+      const t = setTimeout(end, buf.duration * 1000 + 1500);
+      src.onended = end;
+      if (this.current?.token === token) this.current.src = src;
+      try { src.start(); } catch { end(); }
+    });
+  }
+
+  /** Sık söylenen ifadeleri doğal ses için önceden hazırla (sayımlar gecikmesin). */
+  prewarm(texts) {
+    if (!this.neuralOn) return;
+    const keys = new Set();
+    for (const t of texts) for (const p of splitSentences(forSpeech(t))) keys.add(p);
+    this.neural.prewarm([...keys]);
   }
 
   cancelCurrent() {
@@ -176,7 +286,8 @@ export class Speaker {
     clearTimeout(this.watchdog);
     const r = this.recent.find((x) => x.text === cur.text && x.end === Infinity);
     if (r) r.end = performance.now();
-    try { this.synth.cancel(); } catch { /* */ }
+    if (cur.src) { try { cur.src.stop(); } catch { /* */ } }
+    if (cur.u || !cur.src) { try { this.synth?.cancel(); } catch { /* */ } }
   }
 
   /** Söz kesme: koç hemen sussun. */

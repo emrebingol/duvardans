@@ -5,6 +5,7 @@ import { parseProgram, describeExercise, normalizeProgram, PHASE_LABEL } from '.
 import { detectIntent, HELP_TEXT } from './intents.js';
 import { parseInterview, buildPlan, describePlan } from './planner.js';
 import { Speaker, Listener, MicMeter, beep, audio, voiceScore } from './voice.js';
+import { NeuralVoice, NEURAL_VOICES, NEURAL_TOTAL_MB, neuralSupported, isDownloaded, removeVoice } from './neural.js';
 import { CoachAI, MODELS, DEFAULT_MODEL, TOOL_DEFS, exerciseFromTool } from './ai.js';
 import { fmtClock, hash, normSpeech, sayDuration, ordinalWord } from './text.js';
 
@@ -17,7 +18,7 @@ const store = {
   wipe() { try { Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k)); } catch { /* */ } },
 };
 
-const DEFAULTS = { mode: 'plan', apiKey: '', model: DEFAULT_MODEL, voice: '', rate: 1, beepVol: 0.6, defaultRest: 60, countReps: true, autoStart: false, addWarmup: true, vad: true };
+const DEFAULTS = { mode: 'plan', apiKey: '', model: DEFAULT_MODEL, voice: '', rate: 1, beepVol: 0.6, defaultRest: 60, countReps: true, autoStart: false, addWarmup: true, vad: true, neuralVoice: '' };
 const S = { ...DEFAULTS, ...store.get('settings', {}) };
 const saveSettings = () => store.set('settings', S);
 
@@ -43,6 +44,14 @@ const GREETING = 'Merhaba. Bugün kaç dakikan var, neredesin ve yanında hangi 
 const speaker = new Speaker();
 speaker.rate = S.rate;
 speaker.setVoice(S.voice);
+// Doğal ses (Piper, cihazda): ayarlardan seçilip bir kez indirilir; hazır olana kadar cihaz sesi konuşur.
+const neural = neuralSupported() ? new NeuralVoice(() => audio()) : null;
+let nstate = { status: 'off' }; // off | missing | downloading | loading | ready | error
+// Zamanlaması önemli, sık tekrarlanan ifadeler: doğal ses için önceden hazırlanır.
+const PREWARM = ['Üç', 'İki', 'Bir', 'Başla.', ...Array.from({ length: 20 }, (_, i) => String(i + 1)),
+  'Son 10 saniye.', 'Yarıladın.', 'Devam.', 'Tamam.', 'Diğer taraf.', 'Son set.', 'İkinci set.', 'Üçüncü set.', 'Dördüncü set.',
+  'Dinlenmenin yarısı geçti.', 'Alt hedef tamam; zorlanırsan "bitti" de.', 'Geri aldım.', 'Bu seti geçiyorum.',
+  ...Array.from({ length: 10 }, (_, i) => String(i + 21)), 'Hazır olduğunda "hazırım" demen yeterli.'];
 const meter = new MicMeter();
 const ai = new CoachAI({ getKey: () => S.apiKey.trim(), getModel: () => S.model });
 const ALL_TOOLS = Object.keys(TOOL_DEFS);
@@ -229,7 +238,7 @@ function makeEngine() {
     beep: (k) => beep(k, S.beepVol),
     onChange: () => scheduleRender(),
     onDone: (sum) => onWorkoutDone(sum),
-    settings: { defaultRest: S.defaultRest, countReps: S.countReps, autoStart: S.autoStart, repSec: 3 },
+    settings: { defaultRest: S.defaultRest, countReps: S.countReps, autoStart: S.autoStart, repSec: 3, speechPad: speaker.neuralOn ? 3 : 0 },
   });
 }
 
@@ -483,6 +492,7 @@ function startListening() {
 async function start() {
   audio();
   speaker.unlock();
+  if (S.neuralVoice && neural && !neural.ready && !neural.loading) loadNeural();
   requestWakeLock();
   app.followUps = 0;
   app.info = {};
@@ -813,8 +823,12 @@ function renderHome() {
   const secure = window.isSecureContext;
   if (!secure) notes.push(['warn', 'Mikrofon için sayfanın https üzerinden açılması gerekiyor.']);
   if (!listener.supported) notes.push(['warn', 'Bu tarayıcı sesli komutları desteklemiyor (ör. Firefox). Chrome, Edge ya da Safari önerilir; yine de dokunarak ve yazarak kullanabilirsin.']);
-  if (!speaker.supported) notes.push(['warn', 'Bu tarayıcıda konuşma sentezi yok; koç yalnızca ekrandan yazacak.']);
-  else if (speaker.voices.length && !speaker.turkishVoices().length) notes.push(['warn', 'Bu cihazda Türkçe ses bulunamadı; telaffuz bozuk olabilir. Sistem ayarlarından Türkçe ses paketi yükleyebilirsin.']);
+  const nv = NEURAL_VOICES.find((v) => v.id === S.neuralVoice);
+  if (nv && nstate.status === 'ready') notes.push(['ok', `Doğal ses açık · ${nv.label}`]);
+  else if (nv && nstate.status === 'missing') notes.push(['warn', `Doğal ses (${nv.label}) bu tarayıcıda bulunamadı, silinmiş olabilir. Ayarlar’dan yeniden indirebilirsin; o zamana kadar cihaz sesi konuşur.`]);
+  else if (!speaker.supported) notes.push(['warn', 'Bu tarayıcıda konuşma sentezi yok; Ayarlar’dan ücretsiz doğal sesi indirebilirsin. Yoksa koç yalnızca ekrandan yazar.']);
+  else if (speaker.voices.length && !speaker.turkishVoices().length) notes.push(['warn', 'Bu cihazda Türkçe ses bulunamadı; Ayarlar’dan ücretsiz doğal sesi indirebilirsin.']);
+  else if (!nv && neural) notes.push(['', 'Ses robotik mi geliyor? Ayarlar → Ses’ten ücretsiz doğal koç sesini indirebilirsin.']);
   if (ai.available) notes.push(['ok', `Yapay zekâ koçu açık · ${MODELS.find((m) => m.id === S.model)?.label.replace(/\s*(?:\(|—).*$/, '') ?? S.model}`]);
   else notes.push(['', 'Yapay zekâ kapalı: komutlar, tempo sayacı ve hazır şablonlar çalışır. Doğal sohbet için Ayarlar’dan API anahtarı ekleyebilirsin.']);
   notes.push(['', 'Kulaklık önerilir. Hoparlörde de çalışır; koç kendi sesini komut sanmasın diye yankı filtresi açık.']);
@@ -846,6 +860,79 @@ function fillSettings() {
   $('countReps').checked = S.countReps;
   $('autoStart').checked = S.autoStart;
   $('addWarmup').checked = S.addWarmup;
+  renderNeural();
+}
+
+// ------------------------------------------------------------------ doğal ses
+
+/** Seçili doğal sesi yükler. download: indirilmemişse indir; greet: hazır olunca örnek cümle söyle. */
+async function loadNeural({ download = false, greet = false } = {}) {
+  const id = S.neuralVoice;
+  speaker.neural = id && neural ? neural : null;
+  if (!neural || !id) { nstate = { status: 'off' }; afterNeural(); return false; }
+  const have = await isDownloaded(id);
+  if (!have && !download) { nstate = { status: 'missing' }; afterNeural(); return false; }
+  nstate = { status: have ? 'loading' : 'downloading', loaded: 0, total: 0 };
+  renderNeural();
+  neural.setRate(S.rate);
+  try {
+    await neural.load(id, (loaded, total) => {
+      if (nstate.status !== 'downloading') return;
+      nstate.loaded = loaded;
+      nstate.total = total;
+      renderNeural();
+    });
+    if (S.neuralVoice !== id) return false;
+    nstate = { status: 'ready' };
+    speaker.prewarm(PREWARM);
+    if (greet) speaker.speak('Hazırım. Bundan sonra bu sesle sayacağım. Bir, iki, üç.', 2);
+  } catch (err) {
+    if (S.neuralVoice !== id) return false;
+    nstate = { status: 'error', msg: err.message };
+  }
+  afterNeural();
+  return nstate.status === 'ready';
+}
+
+function afterNeural() {
+  if (engine) engine.settings.speechPad = speaker.neuralOn ? 3 : 0;
+  renderNeural();
+  if (app.stage === 'home') renderHome();
+}
+
+function renderNeural() {
+  const sel = $('neuralSel');
+  if (!sel) return;
+  if (!neural) {
+    sel.innerHTML = '<option value="">Bu tarayıcıda desteklenmiyor</option>';
+    sel.disabled = true;
+    for (const id of ['neuralGet', 'neuralDel', 'neuralBar']) $(id).hidden = true;
+    $('neuralStatus').textContent = 'Doğal ses için güncel Safari, Chrome ya da Edge gerekiyor.';
+    return;
+  }
+  if (!sel.options.length) {
+    sel.innerHTML = `<option value="">Kapalı — cihaz sesini kullan</option>${NEURAL_VOICES.map((v) => `<option value="${v.id}">${esc(v.label)}</option>`).join('')}`;
+  }
+  sel.value = S.neuralVoice;
+  $('neuralMB').textContent = NEURAL_TOTAL_MB;
+  const st = nstate.status;
+  const busy = st === 'downloading' || st === 'loading';
+  sel.disabled = busy;
+  $('neuralGet').hidden = !S.neuralVoice || !(st === 'missing' || st === 'error');
+  $('neuralGet').textContent = st === 'error' ? 'Tekrar dene' : `İndir (~${NEURAL_TOTAL_MB} MB)`;
+  $('neuralDel').hidden = !S.neuralVoice || st !== 'ready';
+  $('neuralBar').hidden = st !== 'downloading';
+  const mb = (b) => Math.round((b || 0) / 1e6);
+  const frac = nstate.total ? Math.min(1, nstate.loaded / nstate.total) : 0;
+  $('neuralBar').querySelector('b').style.width = `${Math.round(frac * 100)}%`;
+  $('neuralStatus').textContent = {
+    off: 'Kapalı: koç, cihazının kendi sesiyle konuşuyor. Dinleyip birini seç.',
+    missing: 'Bu ses henüz indirilmedi.',
+    downloading: `İndiriliyor… ${mb(Math.min(nstate.loaded, nstate.total))} / ${mb(nstate.total)} MB. Bu pencere açık kalsın.`,
+    loading: 'Ses hazırlanıyor…',
+    ready: 'Hazır ✓ Koç bu sesle konuşuyor.',
+    error: `Olmadı: ${nstate.msg || 'bilinmeyen hata'}. Bağlantını kontrol edip tekrar dene; bu arada cihaz sesi konuşur.`,
+  }[st] ?? '';
 }
 
 function bindSettings() {
@@ -855,6 +942,18 @@ function bindSettings() {
   $('model').addEventListener('change', (e) => { S.model = e.target.value; saveSettings(); });
   $('voiceSel').addEventListener('change', (e) => { S.voice = e.target.value; speaker.setVoice(S.voice); saveSettings(); });
   $('rate').addEventListener('input', (e) => { S.rate = Number(e.target.value); speaker.rate = S.rate; $('rateOut').textContent = `${S.rate.toFixed(2)}×`; saveSettings(); });
+  $('rate').addEventListener('change', () => { if (neural) { neural.setRate(S.rate); speaker.prewarm(PREWARM); } });
+  $('neuralSel').addEventListener('change', (e) => { S.neuralVoice = e.target.value; saveSettings(); loadNeural(); });
+  $('neuralGet').onclick = () => { audio(); loadNeural({ download: true, greet: true }); };
+  $('neuralDel').onclick = async () => {
+    const v = NEURAL_VOICES.find((x) => x.id === S.neuralVoice);
+    if (!v || !window.confirm(`İndirilen “${v.label}” sesi silinsin mi? Koç cihaz sesine döner.`)) return;
+    neural?.dispose();
+    await removeVoice(v.id).catch(() => {});
+    S.neuralVoice = '';
+    saveSettings();
+    loadNeural();
+  };
   $('beepVol').addEventListener('input', (e) => { S.beepVol = Number(e.target.value); $('beepOut').textContent = `${Math.round(S.beepVol * 100)}%`; saveSettings(); });
   $('defRest').addEventListener('change', (e) => { const n = Number(e.target.value); if (n >= 10 && n <= 600) { S.defaultRest = Math.round(n); saveSettings(); } else e.target.value = S.defaultRest; });
   $('countReps').addEventListener('change', (e) => { S.countReps = e.target.checked; saveSettings(); if (engine) engine.settings.countReps = S.countReps; });
@@ -996,10 +1095,12 @@ function init() {
   // Sesler geç yüklenebilir
   setTimeout(renderHome, 800);
   setInterval(loop, 100);
+  // İndirilmiş doğal ses varsa arka planda hazırla (ayrı iş parçacığında; arayüzü bekletmez).
+  if (S.neuralVoice) setTimeout(() => loadNeural(), 400);
   if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 
 init();
 
 // Test ve hata ayıklama için
-window.TempoKoc = { app, get engine() { return engine; }, speaker, listener, handleUtterance, sayDuration };
+window.TempoKoc = { app, get engine() { return engine; }, speaker, listener, handleUtterance, sayDuration, neural, loadNeural, get nstate() { return nstate; } };

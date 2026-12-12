@@ -303,8 +303,20 @@ Goblet Squat 4 × 12 · tempo 3-1-1-0
     </div>
 
     <h3>Ses</h3>
+    <div class="field" id="neuralBox">
+      <label for="neuralSel">Doğal koç sesi <span class="muted small">· ücretsiz, cihazında çalışır</span></label>
+      <select id="neuralSel"></select>
+      <div class="row" style="margin-top:8px;flex-wrap:wrap">
+        <button type="button" class="btn primary" id="neuralGet">İndir</button>
+        <button type="button" class="btn ghost" id="neuralDel">Sesi sil</button>
+      </div>
+      <div class="ring" id="neuralBar" hidden><b></b></div>
+      <p class="small" id="neuralStatus" style="margin:6px 0 0" role="status"></p>
+      <p class="muted small" style="margin:6px 0 0">Açık kaynak Piper sesleri (yapay zekâ ile üretilmiş doğal ses). Bir kez yaklaşık <span id="neuralMB">92</span> MB indirilir — Wi‑Fi önerilir; sonra internetsiz çalışır, söylenenler cihazdan çıkmaz. iPhone’da sayfayı Paylaş → “Ana Ekrana Ekle” ile açarsan indirilen ses kalıcı olur. Sessiz moddayken ses gelmezse yan tuşu kapat.<br>
+        <span style="opacity:.8">Kaynak: Piper (MIT) · Fahrettin ve Fettah veri seti CC0 · Dfki veri seti CC BY-NC-SA 4.0 (yalnızca ticari olmayan kullanım) · espeak-ng · ONNX Runtime.</span></p>
+    </div>
     <div class="field">
-      <label for="voiceSel">Koç sesi</label>
+      <label for="voiceSel">Cihaz sesi <span class="muted small">· doğal ses kapalıyken ya da yüklenirken</span></label>
       <select id="voiceSel"></select>
       <p class="muted small" style="margin:6px 0 0">Ses, cihazının kendi seslendirme motorundan gelir; robotik geliyorsa daha doğal bir Türkçe ses yükleyip sayfayı yenile:<br>
         <b>iPhone:</b> Ayarlar → Erişilebilirlik → Seslendirilen İçerik → Sesler → Türkçe → “Yelda (Gelişmiş)” ya da varsa Premium sesi indir.<br>
